@@ -208,14 +208,17 @@ object EndpointTools {
     }
 
     /**
-     * The service's reply as JSON, or as text when it is not JSON. A reply nested more than `BoundedJson.MaxDepth`
-     * levels deep is refused unparsed (#4687): it is the tool's result, which the agent renders into its next request
-     * to the model, and rendering a value that deep overflows the stack, past every `Try` and `Result`.
+     * The service's reply as JSON, or as text when it is not JSON. JSON nested more than `BoundedJson.MaxDepth`
+     * levels deep is refused (#4687): it is the tool's result, which the agent renders into its next request to the
+     * model, and rendering a value that deep overflows the stack, past every `Try` and `Result`. Text whose brackets
+     * only look that deep, because they never close, is not JSON and is returned as text. It is told apart by
+     * `ujson.validate`, which parses iteratively and builds no value, so nothing that deep is ever traversed.
      */
     private def json(body: String): Either[String, ujson.Value] =
-      if (BoundedJson.exceedsDepth(body))
+      if (!BoundedJson.exceedsDepth(body)) Right(Try(ujson.read(body)).getOrElse(ujson.Str(body)))
+      else if (Try(ujson.validate(body)).isSuccess)
         Left(s"the service answered with JSON nested more than ${BoundedJson.MaxDepth} levels deep")
-      else Right(Try(ujson.read(body)).getOrElse(ujson.Str(body)))
+      else Right(ujson.Str(body))
   }
 
   private def stringCodec(body: EndpointIO.Body[?, ?]): Option[Codec[String, ?, CodecFormat]] = body match {

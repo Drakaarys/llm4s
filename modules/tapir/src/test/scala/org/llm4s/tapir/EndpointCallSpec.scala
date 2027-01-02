@@ -258,6 +258,26 @@ class EndpointCallSpec extends AnyFlatSpec with Matchers with EitherValues {
     call(registry(atLimit.backend, EndpointTools.tool("t", raw)), "t", "{}").isRight shouldBe true
   }
 
+  "a text reply with more unclosed brackets than the depth limit" should "be returned as text, as before #4687" in {
+    val raw = endpoint.get.in("raw").out(stringJsonBody)
+    val loose = endpoint.get
+      .in("status")
+      .out(sttp.tapir.oneOf[String](oneOfVariant(sttp.model.StatusCode.Ok, stringBody)))
+    val texts = Seq(
+      "[" * 600 + " a log line, not JSON",
+      "{" * 600,
+      // a deep document cut off before it closes is not JSON either
+      "[" * 600 + "1" + "]" * 10
+    )
+    for {
+      e    <- Seq(raw, loose)
+      text <- texts
+    } withClue(s"${text.take(20)}...: ") {
+      val recording = new Recording(body = text)
+      call(registry(recording.backend, EndpointTools.tool("t", e)), "t", "{}").value shouldBe ujson.Str(text)
+    }
+  }
+
   "a call with no arguments" should "accept null for a tool with no required parameter" in {
     val recording = new Recording(body = "")
     registry(recording.backend, EndpointTools.tool("ping", endpoint.get.in("ping")))
