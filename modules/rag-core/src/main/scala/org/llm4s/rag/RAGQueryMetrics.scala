@@ -185,6 +185,8 @@ private[rag] object RAGTracing {
   val Condense = "rag.condense"
   // the filter a SelfQuery takes from a question (#4675)
   val SelfQuery = "rag.selfquery"
+  // the context a ChunkContextualizer writes for each chunk at ingest (#4674)
+  val Contextualize = "rag.contextualize"
 
   /**
    * `client`, traced: each call as `TracingLLMClient` traces it (a `CompletionReceived` or an `ErrorOccurred`), and
