@@ -148,12 +148,19 @@ class ToolThrowablesSpec extends AnyFlatSpec with Matchers with BeforeAndAfterAl
     }
   }
 
-  it should "fail, never hang, when a call meets an error of the JVM" in {
-    for (strategy <- Seq(ToolExecutionStrategy.Sequential, ToolExecutionStrategy.Parallel))
-      withClue(s"$strategy: ") {
-        val all = ToolExecutor.executeAll(registry, Seq("ok", "oom").map(request), strategy)
-        jvmError(Await.ready(all, Bound).value)
-      }
+  it should "fail, never hang, when a call meets an error of the JVM, whatever the strategy" in {
+    val strategies = Seq(
+      ToolExecutionStrategy.Sequential,
+      ToolExecutionStrategy.Parallel,
+      ToolExecutionStrategy.parallelWithLimit(2).toOption.get
+    )
+    for {
+      strategy        <- strategies
+      (label, config) <- configs
+    } withClue(s"$strategy, $label: ") {
+      val all = ToolExecutor.executeAll(registry, Seq("ok", "oom").map(request), strategy, config)
+      jvmError(Await.ready(all, Bound).value)
+    }
   }
 
   "ToolThrowables.failedTool" should "count a tool's own failures, and leave cancellations and the JVM's errors out" in {

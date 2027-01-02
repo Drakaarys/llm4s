@@ -4,7 +4,7 @@ import org.llm4s.annotation.Experimental
 import org.llm4s.error.CancelledError
 import org.llm4s.util.DurationRounding
 
-import java.util.concurrent.ThreadLocalRandom
+import java.util.concurrent.{ ExecutionException, ThreadLocalRandom }
 import java.util.concurrent.atomic.AtomicInteger
 import scala.concurrent.{ Await, ExecutionContext, Future, Promise, blocking }
 import scala.concurrent.duration._
@@ -352,8 +352,11 @@ object ToolExecutor {
         } else {
           val request = tasks(idx)
           executeAsync(registry, request, config)
-            .recover { case NonFatal(ex) =>
-              Left(ToolCallError.ExecutionError(request.functionName, ex))
+            // A call whose task the pool refused is this call's failure; an error of the JVM fails the whole
+            // future, as under the other two strategies (#4691).
+            .recover {
+              case failure if !carriesJvmError(failure) =>
+                Left(ToolCallError.ExecutionError(request.functionName, failure))
             }
             .flatMap { result =>
               results(idx) = result
@@ -367,6 +370,16 @@ object ToolExecutor {
 
       Future.sequence(workers).map(_ => results.toSeq)
     }
+
+  /**
+   * Whether a failed [[executeAsync]] future carries an error of the JVM rather than a failure of the call. A
+   * `Promise` boxes such an error in an `ExecutionException`, which is itself `NonFatal`, so the cause decides, by the
+   * rule a tool's own failures are told apart by ([[ToolThrowables.failedTool]]).
+   */
+  private def carriesJvmError(failure: Throwable): Boolean = failure match {
+    case boxed: ExecutionException if boxed.getCause != null => !ToolThrowables.failedTool(boxed.getCause)
+    case other                                               => !NonFatal(other)
+  }
 
   /**
    * How long to wait before the next attempt, or `None` when `result` is final: a success, an error that is
